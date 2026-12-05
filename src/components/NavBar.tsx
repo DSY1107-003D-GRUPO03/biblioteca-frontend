@@ -17,6 +17,7 @@ export function NavBar() {
 
     return (
         <header className="navbar">
+            <a href="#contenido" className="saltar-contenido">Saltar al contenido</a>
             <div className="contenedor navbar-interior">
                 <NavLink to="/" className="navbar-marca" aria-label="Biblioteca">
                     <BookOpen size={20} strokeWidth={1.75} aria-hidden="true" />

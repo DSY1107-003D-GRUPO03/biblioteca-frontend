@@ -1,7 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { History } from "lucide-react";
 import { useAuth } from "../auth/useAuth";
-import type { EntradaHistorial } from "../types/Historial";
 import { obtenerHistorial } from "../services/historialService";
+import { Pagina } from "../components/Pagina";
+import { AvisoError } from "../components/AvisoError";
+import { EstadoVacio } from "../components/EstadoVacio";
+import { EsqueletoTabla } from "../components/Esqueletos";
+import { useCargaAsincrona } from "../components/useCargaAsincrona";
+import { formatearFechaHora, plural } from "../components/formato";
 
 const TIPOS = [
     "prestamo.creado",
@@ -10,67 +16,95 @@ const TIPOS = [
     "libro.eliminado",
 ];
 
+const NOMBRES_TIPO : Record<string, string> = {
+    "prestamo.creado" : "Préstamo creado",
+    "prestamo.devuelto" : "Préstamo devuelto",
+    "libro.creado" : "Libro creado",
+    "libro.eliminado" : "Libro eliminado",
+};
+
+function claseTipo(tipo : string) {
+    if (tipo.endsWith(".eliminado")) return "etiqueta etiqueta-alerta";
+    if (tipo.startsWith("prestamo.")) return "etiqueta etiqueta-laton";
+    return "etiqueta";
+}
+
 export function HistorialPage() {
 
     const { getAccessToken } = useAuth();
-    const [ entradas, setEntradas ] = useState<EntradaHistorial[]>([]);
     const [ tipo, setTipo ] = useState("");
-    const [ cargando, setCargando ] = useState(true);
-    const [ error, setError ] = useState<string | null>(null);
+    const { datos, cargando, error, recargar } = useCargaAsincrona(
+        () => getAccessToken().then((token) => obtenerHistorial(token, tipo || undefined)),
+        tipo,
+    );
 
-    useEffect(() => {
-        setCargando(true);
-        setError(null);
-
-        getAccessToken()
-            .then((token) => obtenerHistorial(token, tipo || undefined))
-            .then(setEntradas)
-            .catch((err) => setError(err.message))
-            .finally(() => setCargando(false));
-    }, [tipo]);
+    const entradas = datos ?? [];
 
     return (
-        <div className="contenedor pagina">
-            <h1>Historial de eventos</h1>
-
-            <div className="tarjeta filtro">
-                <label className="campo">
+        <Pagina
+            titulo="Historial de eventos"
+            descripcion="Registro de préstamos, devoluciones y cambios en el catálogo."
+        >
+            <div className="barra-herramientas">
+                <label className="campo filtro">
                     <span className="campo-etiqueta">Filtrar por tipo</span>
                     <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
-                        <option value="">Todos</option>
+                        <option value="">Todos los eventos</option>
                         {TIPOS.map((t) => (
-                            <option key={t} value={t}>{t}</option>
+                            <option key={t} value={t}>{NOMBRES_TIPO[t] ?? t}</option>
                         ))}
                     </select>
                 </label>
+                {datos && entradas.length > 0 && (
+                    <p className="texto-suave barra-resultado" role="status">
+                        {plural(entradas.length, "evento", "eventos")}
+                    </p>
+                )}
             </div>
 
-            {cargando && <p className="mensaje">Cargando historial...</p>}
-            {error && <p className="mensaje-error">Error : {error}</p>}
+            {cargando && <EsqueletoTabla etiqueta="Cargando historial" />}
 
-            {!cargando && !error && (
+            {error !== null && <AvisoError error={error} onReintentar={recargar} />}
+
+            {datos && (
                 entradas.length === 0 ? (
-                    <p className="mensaje">No hay eventos registrados.</p>
+                    <EstadoVacio
+                        Icono={History}
+                        titulo={tipo ? "No hay eventos de este tipo" : "Aún no hay eventos registrados"}
+                        descripcion={tipo
+                            ? "Prueba con otro filtro o muestra todos los eventos."
+                            : "Cuando se presten, devuelvan o agreguen libros, cada movimiento quedará registrado aquí."}
+                        accion={tipo ? (
+                            <button type="button" className="boton-secundario" onClick={() => setTipo("")}>
+                                Ver todos los eventos
+                            </button>
+                        ) : undefined}
+                    />
                 ) : (
                     <div className="tarjeta tabla-contenedor">
-                        <table className="tabla">
+                        <table className="tabla tabla-apilable">
+                            <caption className="visualmente-oculto">Historial de eventos</caption>
                             <thead>
                                 <tr>
-                                    <th>Fecha</th>
-                                    <th>Tipo</th>
-                                    <th>Libro</th>
-                                    <th>Préstamo</th>
-                                    <th>Usuario</th>
+                                    <th scope="col">Fecha</th>
+                                    <th scope="col">Tipo</th>
+                                    <th scope="col">Libro</th>
+                                    <th scope="col">Préstamo</th>
+                                    <th scope="col">Usuario</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {entradas.map((e) => (
                                     <tr key={e.id}>
-                                        <td>{new Date(e.recibidoEn).toLocaleString()}</td>
-                                        <td><span className="etiqueta">{e.tipo}</span></td>
-                                        <td>{e.libroId ?? "-"}</td>
-                                        <td>{e.prestamoId ?? "-"}</td>
-                                        <td>{e.usuario ? `${e.usuario.slice(0, 8)}...` : "-"}</td>
+                                        <td data-etiqueta="Fecha" className="numero">{formatearFechaHora(e.recibidoEn)}</td>
+                                        <td data-etiqueta="Tipo"><span className={claseTipo(e.tipo)}>{NOMBRES_TIPO[e.tipo] ?? e.tipo}</span></td>
+                                        <td data-etiqueta="Libro" className="numero">{e.libroId !== null ? `#${e.libroId}` : "—"}</td>
+                                        <td data-etiqueta="Préstamo" className="numero">{e.prestamoId !== null ? `#${e.prestamoId}` : "—"}</td>
+                                        <td data-etiqueta="Usuario">
+                                            {e.usuario
+                                                ? <span className="codigo" title={e.usuario}>{e.usuario.slice(0, 8)}…</span>
+                                                : "—"}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -78,6 +112,6 @@ export function HistorialPage() {
                     </div>
                 )
             )}
-        </div>
+        </Pagina>
     );
 }
